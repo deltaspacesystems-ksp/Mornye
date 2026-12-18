@@ -2,6 +2,9 @@ name: iOS experimental IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches: [link-streaming-experiment]
+    paths: ['.github/workflows/ios-experiment.yml']
 
 permissions:
   contents: read
