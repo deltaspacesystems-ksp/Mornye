@@ -22,6 +22,19 @@ class LocalNetworkAccess {
        _lookup = lookup ?? InternetAddress.lookup;
 
   static final instance = LocalNetworkAccess();
+
+  /// iOS asks for local network access the first time an app talks to the
+  /// LAN. One mDNS packet brings the prompt up at launch instead of in the
+  /// middle of a song. Does nothing off iOS.
+  static Future<void> promptOnIos() async {
+    if (!Platform.isIOS) return;
+    try {
+      final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      socket.send(const [0], InternetAddress('224.0.0.251'), 5353);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      socket.close();
+    } catch (_) {}
+  }
   final bool _isAndroid;
   final MethodChannel _channel;
   final Future<List<InternetAddress>> Function(String) _lookup;

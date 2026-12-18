@@ -59,6 +59,17 @@ class _MusicPrefetch {
   }
 
   Future<void> _update(NetworkPlaybackCache cache, int revision) async {
+    // Whole copies of neighbouring songs would share a slow mobile link with
+    // the song that is streaming.
+    try {
+      final links = await ConnectivityMonitor.instance.check();
+      if (links.contains(ConnectivityResult.mobile) &&
+          !links.contains(ConnectivityResult.wifi) &&
+          !links.contains(ConnectivityResult.ethernet)) {
+        if (revision == _revision) cache.want(const <String>[]);
+        return;
+      }
+    } catch (_) {}
     final sources = <String>[];
     for (final media in _wanted()) {
       if (!media.source.startsWith('network://')) continue;

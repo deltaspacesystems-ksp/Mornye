@@ -89,7 +89,11 @@ Uri _subsonicTarget(
   );
 }
 
-Uri _subsonicMediaTarget(NetworkConnection connection, String path) {
+Uri _subsonicMediaTarget(
+  NetworkConnection connection,
+  String path, {
+  bool lossy = false,
+}) {
   final segments = networkPath(path).split('/');
   if (segments.length != 3 || segments.first != 'subsonic') {
     throw const FormatException('Invalid Subsonic media path');
@@ -97,9 +101,12 @@ Uri _subsonicMediaTarget(NetworkConnection connection, String path) {
   final encoded = segments.last.split('.').first;
   final id = _decodeSubsonicId(encoded);
   return switch (segments[1]) {
+    // A lossy stream is chunked with no length; the Link host falls back to
+    // the original file when it cannot transcode.
     'song' => _subsonicTarget(connection, 'stream', {
       'id': id,
-      'format': 'raw',
+      'format': lossy ? 'mp3' : 'raw',
+      if (lossy) 'maxBitRate': '192',
     }),
     'cover' => _subsonicTarget(connection, 'getCoverArt', {'id': id}),
     _ => throw const FormatException('Invalid Subsonic media path'),

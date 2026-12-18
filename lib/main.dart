@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:mornye/services/audio_file_open_service.dart';
+import 'package:mornye/services/local_network_access.dart';
 import 'package:audio_service/audio_service.dart' show AudioService;
 import 'package:crypto/crypto.dart';
 import 'package:device_info_plus/device_info_plus.dart';
@@ -252,6 +253,7 @@ void main() {
         await dynamicColors.settle(const Duration(milliseconds: 100));
       }
 
+      unawaited(LocalNetworkAccess.promptOnIos());
       runApp(
         ProviderScope(
           overrides: [

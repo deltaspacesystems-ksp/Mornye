@@ -1,0 +1,52 @@
+name: iOS experimental IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    env:
+      MORNYE_DISCORD_SDK: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Activate pinned Rust toolchain
+        working-directory: rust_backend
+        run: rustup show
+
+      - name: Build Rust backend for iOS
+        run: bash scripts/build_rust_backend.sh ios
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: .fvmrc
+          cache: true
+
+      - name: Prepare Flutter framework patch
+        run: dart scripts/prepare_flutter_sdk.dart
+
+      - name: Dependencies
+        run: |
+          flutter pub get
+          dart scripts/gen_l10n.dart
+          cd ios
+          pod install
+
+      - name: Build unsigned app
+        run: flutter build ios --release --no-codesign --target lib/main.dart --dart-define=MORNYE_MOBILE=true
+
+      - name: Package IPA
+        run: |
+          mkdir -p out/Payload
+          ditto build/ios/iphoneos/Runner.app out/Payload/Runner.app
+          (cd out && zip -r -9 -y Mornye-experimental-unsigned.ipa Payload)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mornye-experimental-ipa
+          path: out/Mornye-experimental-unsigned.ipa

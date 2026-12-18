@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dart_smb2/dart_smb2.dart' show Smb2DirEntry, Smb2Exception;
 
@@ -12,6 +13,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:html/parser.dart' as html;
 import 'package:mornye/services/link/link_protocol.dart'
     show isLinkPhoneSourceId;
+import 'package:mornye/services/connectivity_monitor.dart';
 import 'package:mornye/services/local_network_access.dart';
 import 'package:mornye/services/network_certificate.dart';
 import 'package:mornye/services/network_smb_client.dart';
@@ -679,7 +681,25 @@ class NetworkStorageService {
     }
   }
 
+  /// Whether the phone is on mobile data and on no other link. Refreshed each
+  /// time a song is resolved.
+  bool _onMobileData = false;
+
+  static bool _isLinkDesktop(NetworkConnection c) =>
+      c.protocol == NetworkProtocol.subsonic &&
+      c.subsonicAuth == SubsonicAuth.apiKey &&
+      c.trustedCertificateSha256 != null;
+
   Future<String> resolve(String source) async {
+    try {
+      final links = await ConnectivityMonitor.instance.check();
+      _onMobileData =
+          links.contains(ConnectivityResult.mobile) &&
+          !links.contains(ConnectivityResult.wifi) &&
+          !links.contains(ConnectivityResult.ethernet);
+    } catch (_) {
+      _onMobileData = false;
+    }
     final (:host, :path) = _sourceParts(source);
     if (virtualFor(host) case final virtual?) {
       return virtual.resolve(host, path);
@@ -1387,9 +1407,10 @@ class NetworkStorageService {
     String path, {
     String method = 'GET',
     String? range,
+    bool lossy = false,
   }) async {
     final target = c.protocol == NetworkProtocol.subsonic
-        ? _subsonicMediaTarget(c, path)
+        ? _subsonicMediaTarget(c, path, lossy: lossy)
         : networkTarget(c, path);
     if (c.protocol == NetworkProtocol.smb) {
       final smb = await _smb(c, target, shared: true);
@@ -1495,11 +1516,21 @@ class NetworkStorageService {
       }
       final c = await connection(route.id);
       final range = request.headers.value(HttpHeaders.rangeHeader);
+      // Only Mornye Link desktops (pinned certificate, API key) are asked for
+      // a lossy stream, and only on mobile data where the lossless file is
+      // slow to arrive.
+      final lossy = _onMobileData && _isLinkDesktop(c);
       read = await _openRead(
         c,
         route.path,
         method: request.method,
         range: range,
+        lossy: lossy,
+      );
+      _log.i(
+        'Proxy ${request.method} range=${range ?? '-'} lossy=$lossy '
+        '-> ${read.status} ${read.headers[HttpHeaders.contentTypeHeader] ?? '-'} '
+        'len=${read.headers[HttpHeaders.contentLengthHeader] ?? '-'}',
       );
       request.response.statusCode = read.status >= 300 && read.status < 400
           ? HttpStatus.badGateway
@@ -1558,7 +1589,8 @@ class NetworkStorageService {
       } else {
         await read.discard();
       }
-    } catch (_) {
+    } catch (error) {
+      _log.w('Proxy ${request.method} failed: $error');
       try {
         request.response.statusCode = HttpStatus.badGateway;
       } catch (_) {}
